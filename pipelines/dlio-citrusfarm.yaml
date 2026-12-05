@@ -17,11 +17,15 @@ imu_sensor_label: "imu"
 
 # base_link is the IMU in mola_lidar_odometry/scripts/lib/profiles/citrusfarm.sh
 # (LIDAR_POSE_* = "0.0285 0.0091 0.0776 179.8419 -0.3290 0.1130", a real
-# CAD+Kalibr calibration; IMU_POSE_* is identity). imu_pose_in_lidar_str is
-# the inverse of that LIDAR_POSE_*, computed via real pose composition
+# CAD+Kalibr calibration; IMU_POSE_* is identity). DLIO's internal reference
+# frame is the LiDAR, so baselink2lidar is that LIDAR_POSE_* for the
+# trajectory to be reported in base_link, as mola_lidar_odometry does on this
+# dataset: an evaluation against its ground truth can then apply the same
+# fixed base_link offset to every method. imu_pose_in_lidar_str is the
+# inverse of LIDAR_POSE_*, computed via real pose composition
 # (mrpt::poses::CPose3D), not derived by hand.
 imu_pose_in_lidar_str: "0.0280287 0.0090252 -0.0777802 -179.8425466 -0.3293099 0.1120936"
-baselink2lidar_pose_str: "0 0 0 0 0 0"
+baselink2lidar_pose_str: "0.0285 0.0091 0.0776 179.8419 -0.3290 0.1130"
 
 fallback_scan_period: 0.1
 

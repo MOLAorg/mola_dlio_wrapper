@@ -13,15 +13,17 @@ lidar_sensor_label: "lidar"
 imu_sensor_label: "imu"
 
 # base_link is the Xsens IMU (identity) in this dataset's own convention
-# (mola_lidar_odometry/scripts/lib/profiles/botanicgarden.sh); DLIO's
+# (mola_lidar_odometry/scripts/lib/profiles/botanicgarden.sh). DLIO's
 # internal reference frame is instead the LiDAR (matching every other
-# pipeline in this wrapper), so baselink2lidar stays identity and the IMU
-# offset absorbs the Xsens-to-Velodyne lever arm instead. imu_pose_in_lidar_str
-# is the inverse of that profile's LIDAR_POSE_* ("0.0584868 0.0084042
-# 0.1689155 -1.448155 0.097462 0.444791"), computed via real pose
-# composition (mrpt::poses::CPose3D), not derived by hand.
+# pipeline in this wrapper), so baselink2lidar is that profile's LIDAR_POSE_*
+# (the Velodyne in the Xsens frame) for the trajectory to be reported in
+# base_link, as mola_lidar_odometry does on this dataset: an evaluation
+# against its ground truth (which tracks the Velodyne) can then apply the
+# same fixed base_link offset to every method. imu_pose_in_lidar_str is the
+# inverse of LIDAR_POSE_*, computed via real pose composition
+# (mrpt::poses::CPose3D), not derived by hand.
 imu_pose_in_lidar_str: "-0.0579683 -0.0111914 -0.1689326 1.4488696 -0.0861871 -0.4471125"
-baselink2lidar_pose_str: "0 0 0 0 0 0"
+baselink2lidar_pose_str: "0.0584868 0.0084042 0.1689155 -1.448155 0.097462 0.444791"
 
 # Velodyne VLP-16, 10 Hz, real per-point timestamps (same situation as Oxford
 # Spires' Hesai): this is a fallback only.
