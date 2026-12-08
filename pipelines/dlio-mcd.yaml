@@ -1,0 +1,90 @@
+# -----------------------------------------------------------------------------
+# DLIO algorithm parameters for MCD, the Multi-Campus Dataset (day
+# sequences). Two rigs, both with an Ouster OS1 at 10 Hz:
+#   atv  an all-terrain vehicle: OS1-128 + VectorNav VN100 (about 400 Hz)
+#   hhs  a hand-held rig: OS1-64 + VectorNav VN200 (400 Hz)
+#
+# Starting point is dlio-vbr.yaml with the extrinsics replaced. Parameters:
+# DLIO upstream, as on every other dataset of this wrapper, so one file
+# serves both rigs.
+# -----------------------------------------------------------------------------
+
+lidar_sensor_label: "lidar"
+imu_sensor_label: "imu"
+
+# T_lidar_imu: pose of the rig's VectorNav wrt the LiDAR (os_sensor):
+# T_body_os_sensor from the dataset's atv_calib.yaml / hhs_calib.yaml,
+# inverted (the body frame is the VectorNav, z down, hence the roll of about
+# 180 deg). The CI harness exports the value of each key's rig as
+# MCD_IMU_POSE_IN_LIDAR; the default is the atv's. The hhs value is
+# "0.048469 -0.031310 -0.018761 -0.6398 0.3982 -178.3993". The LiDAR is the
+# base frame in this dataset's evaluation, so baselink2lidar stays identity.
+imu_pose_in_lidar_str: ${MCD_IMU_POSE_IN_LIDAR|0.060469 -0.012833 -0.021022 0.1993 0.6240 179.4239}
+baselink2lidar_pose_str: "0 0 0 0 0 0"
+
+# The driver stamps each cloud at the END of its sweep, while the per-point
+# "t" field counts from the sweep start (dataset documentation). This moves
+# the LiDAR stamps to the sweep start, the value of MOLA_LIDAR_TIME_OFFSET in
+# the CI harness for this dataset.
+lidar_time_offset: ${MOLA_LIDAR_TIME_OFFSET|-0.1}
+
+# 10 Hz. The clouds carry per-point times, so DLIO de-skews them itself from
+# the IMU and this is a fallback only.
+fallback_scan_period: 0.1
+
+crop_box_size: ${DLIO_CROPBOX_SIZE|1.0}
+blind: 0.0
+
+adaptive: true
+pointcloud_deskew: true
+pointcloud_voxelize: true
+voxel_filter_res: ${DLIO_VOXEL_RES|0.25}
+
+gravity: 9.80665
+compute_time_offset: true
+
+imu_calibrate: ${DLIO_IMU_CALIBRATE|true}
+imu_approximate_gravity: ${DLIO_IMU_APPROXIMATE_GRAVITY|true}
+imu_calibrate_gyro: true
+imu_calibrate_accel: true
+imu_calib_time_sec: ${DLIO_IMU_CALIB_TIME_SEC|3.0}
+imu_buffer_size: 5000
+
+keyframe_thresh_dist: ${DLIO_KEYFRAME_THRESH_D|1.0}
+keyframe_thresh_rot: ${DLIO_KEYFRAME_THRESH_R|45.0}
+
+submap_knn: 10
+submap_kcv: 10
+submap_kcc: 10
+
+gicp_min_num_points: 64
+gicp_k_correspondences: 16
+gicp_max_corr_dist: ${DLIO_GICP_MAX_CORR_DIST|0.5}
+gicp_max_iterations: 32
+gicp_transformation_epsilon: 0.01
+gicp_rotation_epsilon: 0.01
+gicp_init_lambda_factor: 1e-9
+
+geo_Kp: 4.5
+geo_Kv: 11.25
+geo_Kq: ${DLIO_GEO_KQ|4.0}
+geo_Kab: ${DLIO_GEO_KAB|2.25}
+geo_Kgb: 1.0
+geo_abias_max: 5.0
+geo_gbias_max: 0.5
+
+map_sparse_leaf_size: 0.25
+wait_until_move: false
+dense_map_filtered: false
+
+# --- Visualization ---
+show_trajectory: true
+show_submap: true
+camera_follows_vehicle: true
+current_pose_corner_size: 1.0
+submap_point_size: 2.0
+map_update_decimation: 10
+
+# --- Estimated trajectory output ---
+save_trajectory_to_file: ${MOLA_SAVE_TRAJECTORY|false}
+trajectory_output_file: ${MOLA_TUM_TRAJECTORY_OUTPUT|'estimated_trajectory.tum'}

@@ -133,6 +133,10 @@ void DlioOdometry::initialize_frontend(const Yaml & cfg)
   YAML_LOAD_OPT(ignore_point_timestamps, bool);
   ignore_point_timestamps_ = ignore_point_timestamps;
 
+  double lidar_time_offset = lidar_time_offset_;
+  YAML_LOAD_OPT(lidar_time_offset, double);
+  lidar_time_offset_ = lidar_time_offset;
+
   YAML_LOAD_OPT3(core_cfg_, adaptive, bool);
   YAML_LOAD_OPT3(core_cfg_, pointcloud_deskew, bool);
   YAML_LOAD_OPT3(core_cfg_, pointcloud_voxelize, bool);
@@ -217,6 +221,10 @@ void DlioOdometry::initialize_frontend(const Yaml & cfg)
   MRPT_LOG_INFO_STREAM(
     "DlioOdometry initialized. lidar_sensor_label='" << lidar_sensor_label << "' imu_sensor_label='"
                                                      << imu_sensor_label << "'");
+  if (lidar_time_offset_ != 0.0) {
+    MRPT_LOG_INFO_STREAM(
+      "LiDAR timestamps shifted by lidar_time_offset=" << lidar_time_offset_ << " s");
+  }
 
   MRPT_TRY_END
 }
@@ -280,6 +288,9 @@ void DlioOdometry::processLidarScanImpl(const mrpt::obs::CObservation::ConstPtr 
     double t_beg, t_end;
     auto cloud =
       toDlioCloud(*pc, fallback_scan_period_, t_beg, t_end, blind_, ignore_point_timestamps_);
+    // Per-point times are relative to t_beg, so shifting the span shifts them all.
+    t_beg += lidar_time_offset_;
+    t_end += lidar_time_offset_;
     core_->addLidarScan(std::move(cloud), t_beg, t_end);
     drainAndPublish();
   }
