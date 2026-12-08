@@ -141,6 +141,12 @@ private:
   /// distorts the geometry by the platform's motion.
   bool ignore_point_timestamps_ = false;
 
+  /// Constant correction [s] added to every LiDAR timestamp, for a LiDAR whose
+  /// stamps are consistently late or early against the IMU (e.g. clouds
+  /// stamped at the end of the sweep while their per-point times count from
+  /// its start).
+  double lidar_time_offset_ = 0.0;
+
   /// Minimum point range [m]; see dlio_core::Config::crop_box_size doc.
   double blind_ = 0.0;
 

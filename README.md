@@ -91,7 +91,10 @@ See `pipelines/dlio-oxford-spires.yaml` for the full parameter list (LiDAR-IMU
 extrinsics, preprocessing/crop-box/voxel resolution, GICP settings, geometric
 observer gains), with the most commonly-tuned ones exposed as env vars
 (`DLIO_CROPBOX_SIZE`, `DLIO_VOXEL_RES`, `DLIO_KEYFRAME_THRESH_D`,
-`DLIO_KEYFRAME_THRESH_R`, `DLIO_GICP_MAX_CORR_DIST`).
+`DLIO_KEYFRAME_THRESH_R`, `DLIO_GICP_MAX_CORR_DIST`). `lidar_time_offset`
+(seconds, default 0) is added to every LiDAR timestamp, for clouds stamped at
+another instant than the sweep start their per-point times count from (e.g. at
+its end, or when published).
 
 ## Gravity/bias instrumentation
 
