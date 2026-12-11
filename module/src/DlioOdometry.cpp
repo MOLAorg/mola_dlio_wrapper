@@ -35,7 +35,9 @@
 #include <mrpt/viz/CSetOfObjects.h>
 #include <mrpt/viz/stock_objects.h>
 
+#include <chrono>
 #include <sstream>
+#include <thread>
 
 namespace mola
 {
@@ -194,8 +196,8 @@ void DlioOdometry::initialize_frontend(const Yaml & cfg)
 
   // DLIO's own extrinsics (used internally by dlio_core): both are standard
   // point-transforms p_baselink = R*p_child + t, so the parsed poses are used
-  // directly, unlike FastLio2Odometry's extrinsic_R/T (which needs the
-  // inverse for Fast-LIO2's own different convention). The core's baselink
+  // directly, unlike FAST-LIO2's extrinsic_R/T (which needs the inverse for
+  // its own different convention). The core's baselink
   // is the dataset's reference frame: the IMU pose wrt it is the LiDAR pose
   // wrt baselink composed with the IMU pose wrt the LiDAR.
   const mrpt::poses::CPose3D baselinkPoseOfLidar = parsePose6D(baselink2lidar_pose_str);
@@ -477,6 +479,20 @@ void DlioOdometry::updateVisualizationTextLabels(const dlio_core::OdometryOutput
 }
 
 void DlioOdometry::spinOnce() {}
+
+void DlioOdometry::onEndOfInput()
+{
+  if (!core_) {
+    return;
+  }
+  // Scans still queued go first: the worker policy would drop a queued scan
+  // in favor of a flush task, so the flush runs here, once it is idle.
+  while (isBusy()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  core_->flushPending();
+  drainAndPublish();
+}
 
 bool DlioOdometry::isBusy() const
 {

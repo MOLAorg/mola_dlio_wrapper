@@ -25,6 +25,7 @@
 // (vendored nano_gicp's pinned nanoflann vs. mrpt's own system nanoflann,
 // both unguarded against each other in the same translation unit).
 #include <mola_kernel/GuiWidgetDescription.h>
+#include <mola_kernel/interfaces/BusyStatusProvider.h>
 #include <mola_kernel/interfaces/FrontEndBase.h>
 #include <mola_kernel/interfaces/LocalizationSourceBase.h>
 #include <mola_kernel/interfaces/MapSourceBase.h>
@@ -57,13 +58,17 @@ class DlioCoreBridge;
  * sub-window.
  *
  * LiDAR scans are processed on a single-thread worker pool with the
- * `POLICY_DROP_OLD` policy, exactly as `FastLio2Odometry` does; the offline
- * CLI (`mola-dlio-cli`) achieves the loss-free guarantee by feeding one
- * scan at a time and busy-waiting on `isBusy()`.
+ * `POLICY_DROP_OLD` policy: fine for live use, not loss-free. The offline CLI
+ * (`mola-dlio-cli`) is loss-free because it replays the dataset with
+ * `mola::OfflineReplay`, which waits for `isBusy() == false` after each entry
+ * and calls `onEndOfInput()` at the end.
  *
  * \ingroup mola_dlio_wrapper_grp
  */
-class DlioOdometry : public FrontEndBase, public LocalizationSourceBase, public MapSourceBase
+class DlioOdometry : public FrontEndBase,
+                     public LocalizationSourceBase,
+                     public MapSourceBase,
+                     public BusyStatusProvider
 {
   DEFINE_MRPT_OBJECT(DlioOdometry, mola)
 
@@ -78,9 +83,13 @@ public:
   // RawDataConsumer
   void onNewObservation(const mrpt::obs::CObservation::ConstPtr & o) override;
 
-  /** True while the LiDAR worker still has a scan queued or running. Polled
-   * by `mola-dlio-cli` to guarantee no scan is ever dropped. */
-  bool isBusy() const;
+  /** True while the LiDAR worker still has a scan queued or running. Scans
+   * held back inside the core waiting for IMU coverage do not count. */
+  bool isBusy() const override;
+
+  /** No more input will come: waits for the LiDAR worker, then processes the
+   * scans still waiting for IMU coverage with the IMU data available. */
+  void onEndOfInput() override;
 
   /** Trajectory accumulated so far (`map` -> `lidar`, i.e. the frame
    * `gt-tum.txt` uses for Oxford Spires -- see the common plan). */
@@ -119,7 +128,7 @@ private:
   /// roll_deg"), same convention/value as `fixed_sensor_pose` for the IMU
   /// sensor in the dataset YAML when the LiDAR is base_link. Composed with
   /// `baselink2lidar_pose_str` into `core_cfg_.baselink2imu` (see
-  /// initialize_frontend()) -- mirrors `FastLio2Odometry::imu_pose_in_lidar_`.
+  /// initialize_frontend()).
   mrpt::poses::CPose3D imu_pose_in_lidar_;
 
   /// Inverse of the IMU pose wrt baselink: composed onto the core's IMU-frame

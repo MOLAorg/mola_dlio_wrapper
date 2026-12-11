@@ -117,6 +117,14 @@ change beyond stripping ROS types/calls is listed here (see also
    divide-by-zero. Fixed by setting `width`/`height`/`is_dense` right after the resize,
    matching the convention already used for `original` earlier in the same function. Not
    an algorithm change -- purely restores metadata a ROS-based build gets for free.
+7. **End-of-input flush.** Upstream never sees its input end, so a scan whose IMU
+   coverage is still incomplete when the data runs out (deviation 1) would wait forever and
+   be lost. `DlioCore::flushPending()`, called once no more input will come, processes
+   such scans with the IMU data available: the per-point poses are integrated up to the
+   newest IMU sample and points after it get the pose at that sample. Scans that cannot be
+   processed at all (no IMU data within the scan, or DLIO still uninitialized) are
+   dropped. It only changes what happens after the last input, so every earlier output is
+   unchanged.
 
 No other algorithmic step (GICP setup, deskewing math, the geometric observer's
 propagation/update equations, keyframe selection, submap construction via convex/concave

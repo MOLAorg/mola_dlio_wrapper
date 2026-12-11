@@ -554,6 +554,16 @@ void DlioCore::tryProcessPending()
   }
 }
 
+void DlioCore::flushPending()
+{
+  std::lock_guard<std::mutex> lock(pending_mutex_);
+  flushing_ = true;
+  tryProcessPending();
+  // Whatever is left can never be processed:
+  pending_scans_.clear();
+  flushing_ = false;
+}
+
 std::vector<OdometryOutput> DlioCore::drainReady()
 {
   std::lock_guard<std::mutex> lock(pending_mutex_);
@@ -725,7 +735,8 @@ DlioCore::ScanOutcome DlioCore::preprocessAndDeskew(
 
     if (!first_valid_scan_) {
       if (imu_buffer_.empty()) {
-        return ScanOutcome::kDeferred;  // IMU calibration not done yet: retry once it is
+        // IMU calibration not done yet: retry once it is, if more input can come.
+        return flushing_ ? ScanOutcome::kDropped : ScanOutcome::kDeferred;
       }
       if (scan_stamp_ <= imu_buffer_.back().stamp) {
         // This scan predates the oldest sample still held in imu_buffer_.
@@ -744,6 +755,27 @@ DlioCore::ScanOutcome DlioCore::preprocessAndDeskew(
     } else {
       auto frames =
         integrateImu(prev_scan_stamp_, lidar_pose_.q, lidar_pose_.p, geo_.prev_vel, timestamps);
+
+      if (frames.size() != timestamps.size() && flushing_) {
+        // End of input: the rest of the scan will never be covered. Integrate
+        // up to the newest IMU sample and hold that pose for later points.
+        double newestImuStamp = 0;
+        {
+          std::lock_guard<std::mutex> lock(mtx_imu_);
+          if (!imu_buffer_.empty()) {
+            newestImuStamp = imu_buffer_.front().stamp;
+          }
+        }
+        std::vector<double> clamped = timestamps;
+        for (auto & t : clamped) {
+          t = std::min(t, newestImuStamp);
+        }
+        frames =
+          integrateImu(prev_scan_stamp_, lidar_pose_.q, lidar_pose_.p, geo_.prev_vel, clamped);
+        if (frames.size() != timestamps.size()) {
+          return ScanOutcome::kDropped;
+        }
+      }
       deskew_size_ = static_cast<int>(frames.size());
 
       if (frames.size() != timestamps.size()) {
@@ -773,7 +805,7 @@ DlioCore::ScanOutcome DlioCore::preprocessAndDeskew(
 
     if (!first_valid_scan_) {
       if (imu_buffer_.empty()) {
-        return ScanOutcome::kDeferred;
+        return flushing_ ? ScanOutcome::kDropped : ScanOutcome::kDeferred;
       }
       if (scan_stamp_ <= imu_buffer_.back().stamp) {
         // See the identical check/comment in the deskew branch above.

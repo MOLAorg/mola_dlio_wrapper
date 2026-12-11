@@ -22,6 +22,9 @@
 //    coverage isn't ready yet is queued and retried from a later
 //    `feedImu()` call, exactly like fast_lio2_core's `addLidarScan()`/
 //    `drainReady()` contract -- see the class doc comment below.
+//  - `flushPending()` (not in upstream, which never ends its input): once no
+//    more input will come, the scans still waiting for IMU coverage are
+//    processed with the IMU data available instead of waiting forever.
 //  - Three places in upstream used a C++ function-local `static` variable
 //    to carry state across calls (the low-pass filter state in
 //    `computeSpaciousness()`/`computeDensity()`, the running average
@@ -90,6 +93,13 @@ public:
   /// Returns (and clears) every `OdometryOutput` produced since the last
   /// call. Usually 0 or 1 entries.
   std::vector<OdometryOutput> drainReady();
+
+  /// End of input: no more IMU or LiDAR data will come. Processes the scans
+  /// still waiting for IMU coverage, de-skewing each one with the IMU data
+  /// available (points after the newest IMU sample get the pose at that
+  /// sample). Scans that cannot be processed at all (DLIO not initialized, no
+  /// IMU data within the scan) are dropped. Results go to `drainReady()`.
+  void flushPending();
 
   /// True once DLIO has left its IMU calibration/gravity-alignment startup
   /// window and processed at least one scan (mirrors upstream's
@@ -338,6 +348,8 @@ private:
   std::deque<PendingScan> pending_scans_;
   std::vector<OdometryOutput> ready_outputs_;
   std::mutex pending_mutex_;
+  /// Set by flushPending() while it runs: no more input will come.
+  bool flushing_ = false;
 };
 
 }  // namespace dlio_core

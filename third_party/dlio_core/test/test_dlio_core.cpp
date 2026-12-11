@@ -126,3 +126,68 @@ TEST(DlioCore, StationaryRunConvergesAndBuildsSubmap)
   ASSERT_TRUE(static_cast<bool>(submap));
   EXPECT_GT(submap->size(), 0u);
 }
+
+// A scan whose IMU coverage never completes is held back until flushPending(),
+// which processes it with the IMU data available.
+TEST(DlioCore, FlushProcessesScanWaitingForImu)
+{
+  Config cfg;
+  cfg.imu_calibrate = true;
+  cfg.imu_calib_time_sec = 0.5;
+  cfg.imu_calibrate_gyro = true;
+  cfg.imu_calibrate_accel = true;
+  cfg.imu_approximate_gravity = true;
+  cfg.gicp_min_num_points = 10;
+  cfg.gicp_max_iterations = 5;
+  cfg.crop_box_size = 0.0;
+  cfg.pointcloud_voxelize = false;
+  cfg.keyframe_thresh_dist = 1.0;
+  cfg.keyframe_thresh_rot = 45.0;
+  cfg.submap_knn = cfg.submap_kcv = cfg.submap_kcc = 5;
+
+  DlioCore core(cfg);
+
+  constexpr double kImuDt = 1.0 / 200.0;
+  constexpr double kScanDt = 1.0 / 10.0;
+  constexpr int kNumScans = 4;
+
+  double t = 0.0;
+  const auto feedImuUntil = [&](double tEnd) {
+    while (t <= tEnd) {
+      ImuSample s;
+      s.t = t;
+      s.acc = Eigen::Vector3d(0, 0, DEFAULT_GRAVITY);
+      s.gyro = Eigen::Vector3d::Zero();
+      core.feedImu(s);
+      t += kImuDt;
+    }
+  };
+
+  feedImuUntil(cfg.imu_calib_time_sec + 0.2);
+
+  // Scans with full IMU coverage:
+  double t_scan = t;
+  size_t outputs = 0;
+  for (int i = 0; i < kNumScans; i++) {
+    feedImuUntil(t_scan + kScanDt + kImuDt);
+    core.addLidarScan(makeFloorScan(kScanDt), t_scan, t_scan + kScanDt);
+    outputs += core.drainReady().size();
+    t_scan += kScanDt;
+  }
+  ASSERT_GT(outputs, 0u);
+
+  // The last scan: the IMU stops a third of the way into it, so it waits.
+  feedImuUntil(t_scan + 0.3 * kScanDt);
+  core.addLidarScan(makeFloorScan(kScanDt), t_scan, t_scan + kScanDt);
+  EXPECT_EQ(core.drainReady().size(), 0u);
+
+  core.flushPending();
+  const auto flushed = core.drainReady();
+  ASSERT_EQ(flushed.size(), 1u);
+  EXPECT_TRUE(flushed.front().pose_imu.matrix().allFinite());
+  EXPECT_GT(flushed.front().timestamp, t_scan);
+
+  // Nothing left to flush:
+  core.flushPending();
+  EXPECT_EQ(core.drainReady().size(), 0u);
+}
