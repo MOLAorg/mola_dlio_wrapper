@@ -190,4 +190,13 @@ TEST(DlioCore, FlushProcessesScanWaitingForImu)
   // Nothing left to flush:
   core.flushPending();
   EXPECT_EQ(core.drainReady().size(), 0u);
+
+  // A scan starting after the newest IMU sample has no IMU data at all: the
+  // flush drops it, instead of using one pose for all its points.
+  feedImuUntil(t + 0.2);
+  t_scan = t + kScanDt;
+  core.addLidarScan(makeFloorScan(kScanDt), t_scan, t_scan + kScanDt);
+  EXPECT_EQ(core.drainReady().size(), 0u);
+  core.flushPending();
+  EXPECT_EQ(core.drainReady().size(), 0u);
 }

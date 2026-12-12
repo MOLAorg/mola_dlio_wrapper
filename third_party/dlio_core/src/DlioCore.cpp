@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <queue>
 
 namespace dlio_core
@@ -759,16 +760,19 @@ DlioCore::ScanOutcome DlioCore::preprocessAndDeskew(
       if (frames.size() != timestamps.size() && flushing_) {
         // End of input: the rest of the scan will never be covered. Integrate
         // up to the newest IMU sample and hold that pose for later points.
-        double newestImuStamp = 0;
+        std::optional<double> newestImuStamp;
         {
           std::lock_guard<std::mutex> lock(mtx_imu_);
           if (!imu_buffer_.empty()) {
             newestImuStamp = imu_buffer_.front().stamp;
           }
         }
+        if (!newestImuStamp || timestamps.front() > *newestImuStamp) {
+          return ScanOutcome::kDropped;  // no IMU data within the scan
+        }
         std::vector<double> clamped = timestamps;
         for (auto & t : clamped) {
-          t = std::min(t, newestImuStamp);
+          t = std::min(t, *newestImuStamp);
         }
         frames =
           integrateImu(prev_scan_stamp_, lidar_pose_.q, lidar_pose_.p, geo_.prev_vel, clamped);
