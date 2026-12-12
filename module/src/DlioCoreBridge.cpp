@@ -37,6 +37,8 @@ void DlioCoreBridge::addLidarScan(dlio_core::LidarPointVector points, double t_b
 
 std::vector<dlio_core::OdometryOutput> DlioCoreBridge::drainReady() { return core_->drainReady(); }
 
+void DlioCoreBridge::flushPending() { core_->flushPending(); }
+
 std::shared_ptr<const dlio_core::XYZIPointVector> DlioCoreBridge::currentSubmap() const
 {
   return core_->currentSubmap();

@@ -55,6 +55,7 @@ public:
   void feedImu(const dlio_core::ImuSample & s);
   void addLidarScan(dlio_core::LidarPointVector points, double t_beg, double t_end);
   std::vector<dlio_core::OdometryOutput> drainReady();
+  void flushPending();
 
   std::shared_ptr<const dlio_core::XYZIPointVector> currentSubmap() const;
   std::size_t numKeyframes() const;

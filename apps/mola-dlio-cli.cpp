@@ -13,9 +13,8 @@
  * @file   mola-dlio-cli.cpp
  * @brief  main() for the offline, loss-free DLIO CLI.
  *
- * Structurally identical to mola_fast_lio2_wrapper's own
- * `mola-fast-lio2-cli.cpp` (same dataset-source helpers, same CLI11 flags,
- * same `while (isBusy()) sleep(1ms)` no-drop idiom).
+ * The dataset is replayed into `mola::DlioOdometry` in order, one entry at a
+ * time, waiting for the module after each one, so no scan is dropped.
  */
 
 #include <mola_dlio_wrapper/DlioOdometry.h>
@@ -34,13 +33,18 @@
 
 #include <CLI/CLI.hpp>
 #include <algorithm>
-#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <iostream>
 #include <string>
-#include <thread>
 #include <vector>
+
+#if defined(MOLA_DLIO_HAS_OFFLINE_REPLAY)
+#include <mola_kernel/utils/OfflineReplay.h>
+#else
+#include <chrono>
+#include <thread>
+#endif
 
 #if defined(HAVE_MOLA_INPUT_MULRAN)
 #include <mola_input_mulran_dataset/MulranDataset.h>
@@ -579,34 +583,14 @@ int main_odometry(Cli & cli)
 
   std::cout << "\n";  // Needed for the VT100 codes below.
 
-  for (size_t i = 0; i < lastDatasetEntry; i++) {
-    const auto sf = dataset->datasetGetObservations(i);
-    ASSERT_(sf);
-
-    mrpt::obs::CObservation::Ptr obs =
-      sf->getObservationByClass<mrpt::obs::CObservationPointCloud>();
-    if (!obs) {
-      obs = sf->getObservationByClass<mrpt::obs::CObservationIMU>();
-    }
-    if (!obs) {
-      continue;
-    }
-
+  // After the module is done with the observation `obs` of dataset entry `i`:
+  size_t nPicked = 0;
+  const auto afterEntry = [&](size_t i, const mrpt::obs::CObservation::ConstPtr & obs) {
     if (obs->GetRuntimeClass() == CLASS_ID(mrpt::obs::CObservationPointCloud)) {
       nLidarFed++;
     }
 
-    dlio->onNewObservation(obs);
-
-    // No-drop guarantee: wait for the worker to fully drain this scan
-    // before feeding the next one.
-    while (dlio->isBusy()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-
-    static int cnt = 0;
-    if (cnt++ % 100 == 0) {
-      cnt = 0;
+    if (nPicked++ % 100 == 0) {
       const size_t N = (dataset->datasetSize() - 1);
       const double pc = N > 0 ? static_cast<double>(i) / static_cast<double>(N) : 1.0;
       const double tNow = mrpt::Clock::nowDouble();
@@ -620,7 +604,49 @@ int main_odometry(Cli & cli)
                      mrpt::system::formatTimeInterval(totalTime).c_str(), nLidarFed);
       std::cout.flush();
     }
+  };
+
+  // No-drop guarantee: each entry is only delivered once the worker is done
+  // with the previous one, and the scans still waiting for IMU data are
+  // processed at the end. ONE observation per entry: the point cloud, else the
+  // IMU reading.
+#if defined(MOLA_DLIO_HAS_OFFLINE_REPLAY)
+  const auto pick = mola::select_first_of_classes(
+    {CLASS_ID(mrpt::obs::CObservationPointCloud), CLASS_ID(mrpt::obs::CObservationIMU)});
+
+  mola::OfflineReplay replay;
+  replay.add_source(dataset, 0, lastDatasetEntry);
+  replay.add_consumer(dlio.get(), pick);
+  replay.after_step = [&](const mola::ReplayStep & step) {
+    const auto picked = pick(*step.frame);
+    if (!picked.empty()) {
+      afterEntry(step.entry_index, picked.front());
+    }
+    return true;
+  };
+  replay.run();
+#else
+  for (size_t i = 0; i < lastDatasetEntry; i++) {
+    const auto sf = dataset->datasetGetObservations(i);
+    ASSERT_(sf);
+
+    mrpt::obs::CObservation::Ptr obs =
+      sf->getObservationByClass<mrpt::obs::CObservationPointCloud>();
+    if (!obs) {
+      obs = sf->getObservationByClass<mrpt::obs::CObservationIMU>();
+    }
+    if (!obs) {
+      continue;
+    }
+
+    dlio->onNewObservation(obs);
+    while (dlio->isBusy()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    afterEntry(i, obs);
   }
+  dlio->onEndOfInput();
+#endif
 
   std::cout << "\nDone. Dataset entries processed: " << lastDatasetEntry
             << ", LiDAR scans fed: " << nLidarFed << "\n";

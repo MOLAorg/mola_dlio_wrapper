@@ -35,7 +35,10 @@
 #include <mrpt/viz/CSetOfObjects.h>
 #include <mrpt/viz/stock_objects.h>
 
+#include <chrono>
+#include <memory>
 #include <sstream>
+#include <thread>
 
 namespace mola
 {
@@ -194,8 +197,8 @@ void DlioOdometry::initialize_frontend(const Yaml & cfg)
 
   // DLIO's own extrinsics (used internally by dlio_core): both are standard
   // point-transforms p_baselink = R*p_child + t, so the parsed poses are used
-  // directly, unlike FastLio2Odometry's extrinsic_R/T (which needs the
-  // inverse for Fast-LIO2's own different convention). The core's baselink
+  // directly, unlike FAST-LIO2's extrinsic_R/T (which needs the inverse for
+  // its own different convention). The core's baselink
   // is the dataset's reference frame: the IMU pose wrt it is the LiDAR pose
   // wrt baselink composed with the IMU pose wrt the LiDAR.
   const mrpt::poses::CPose3D baselinkPoseOfLidar = parsePose6D(baselink2lidar_pose_str);
@@ -255,22 +258,40 @@ void DlioOdometry::onImuObservation(const mrpt::obs::CObservation::ConstPtr & o)
   drainAndPublish();
 }
 
+namespace
+{
+/// Counts one LiDAR task while alive. Owned by the task, so it is released
+/// both when the task ends and when the worker drops it without running it.
+class TaskToken
+{
+public:
+  explicit TaskToken(std::atomic_int & n) : n_(n) { n_++; }
+  ~TaskToken() { n_--; }
+  TaskToken(const TaskToken &) = delete;
+  TaskToken & operator=(const TaskToken &) = delete;
+  TaskToken(TaskToken &&) = delete;
+  TaskToken & operator=(TaskToken &&) = delete;
+
+private:
+  std::atomic_int & n_;
+};
+}  // namespace
+
 void DlioOdometry::onLidarObservation(const mrpt::obs::CObservation::ConstPtr & o)
 {
   if (!core_) {
     return;
   }
 
-  tasks_in_flight_++;
-  auto fut = worker_lidar_.enqueue(&DlioOdometry::processLidarScan, this, o);
+  auto token = std::make_shared<TaskToken>(tasks_in_flight_);
+  auto fut = worker_lidar_.enqueue([this, o, token]() { processLidarScan(o); });
   (void)fut;
 }
 
 void DlioOdometry::processLidarScan(mrpt::obs::CObservation::ConstPtr o)
 {
   // On the worker thread an exception would be lost in the discarded future:
-  // report it, and always release the in-flight count, or isBusy() would
-  // stay true forever.
+  // report it.
   try {
     processLidarScanImpl(o);
   } catch (const std::exception & e) {
@@ -278,7 +299,6 @@ void DlioOdometry::processLidarScan(mrpt::obs::CObservation::ConstPtr o)
   } catch (...) {
     MRPT_LOG_ERROR("Unknown error processing a LiDAR scan");
   }
-  tasks_in_flight_--;
 }
 
 void DlioOdometry::processLidarScanImpl(const mrpt::obs::CObservation::ConstPtr & o)
@@ -477,6 +497,21 @@ void DlioOdometry::updateVisualizationTextLabels(const dlio_core::OdometryOutput
 }
 
 void DlioOdometry::spinOnce() {}
+
+void DlioOdometry::onEndOfInput()
+{
+  // Each call processes what is held back at that moment.
+  if (!core_) {
+    return;
+  }
+  // Scans still queued go first: the worker policy would drop a queued scan
+  // in favor of a flush task, so the flush runs here, once it is idle.
+  while (isBusy()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  core_->flushPending();
+  drainAndPublish();
+}
 
 bool DlioOdometry::isBusy() const
 {
