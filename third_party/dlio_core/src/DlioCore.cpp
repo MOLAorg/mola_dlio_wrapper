@@ -89,6 +89,21 @@ DlioCore::DlioCore(const Config & cfg) : cfg_(cfg)
   }
 }
 
+DlioCore::~DlioCore()
+{
+  // The last submap build may still be running, or be paused waiting for a
+  // notification that no later scan will send. Wake it up and wait for it
+  // before any member it uses is destroyed.
+  {
+    std::lock_guard<std::mutex> lock(main_loop_running_mutex_);
+    main_loop_running_ = false;
+  }
+  submap_build_cv_.notify_all();
+  if (submap_future_.valid()) {
+    submap_future_.wait();
+  }
+}
+
 void DlioCore::computeExtrinsicMatrices()
 {
   baselink2imu_T_ = Eigen::Matrix4f::Identity();

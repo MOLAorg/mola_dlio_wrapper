@@ -80,6 +80,10 @@ class DlioCore
 public:
   explicit DlioCore(const Config & cfg);
 
+  /// Waits for a submap build still running on its own thread, which uses
+  /// members that would otherwise be destroyed while it runs.
+  ~DlioCore();
+
   /// Buffers a (bias/extrinsic-corrected) IMU sample and, during the
   /// startup window, feeds the static gyro/accel bias and gravity-alignment
   /// calibration. If a pending scan's IMU coverage is now complete,

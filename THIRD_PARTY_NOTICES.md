@@ -125,6 +125,12 @@ change beyond stripping ROS types/calls is listed here (see also
    processed at all (no IMU data within the scan, or DLIO still uninitialized) are
    dropped. It only changes what happens after the last input, so every earlier output is
    unchanged.
+8. **Submap build joined on destruction.** Upstream never waits for a keyframe/submap
+   build still running on its `std::async` thread when the node is destroyed. That thread
+   keeps using members (`gicp_temp_`, the submap condition variable and mutex) that are
+   destroyed before the future that would wait for it, which corrupts the heap, or hangs
+   if the build is paused on the condition variable. `~DlioCore()` now wakes the build and
+   waits for it first. Only teardown changes.
 
 No other algorithmic step (GICP setup, deskewing math, the geometric observer's
 propagation/update equations, keyframe selection, submap construction via convex/concave
